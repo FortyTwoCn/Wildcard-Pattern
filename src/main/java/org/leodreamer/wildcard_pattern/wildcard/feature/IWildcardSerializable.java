@@ -5,9 +5,7 @@ import org.leodreamer.wildcard_pattern.api.ICustomSerializable;
 
 public interface IWildcardSerializable<T extends IWildcardSerializable<T>>
     extends ICustomSerializable<T, CompoundTag, IWildcardSerializable.IWildcardSerializer<T>> {
-
-    interface IWildcardSerializer<T> extends ISerializer<T, CompoundTag> {
-
+    public interface IWildcardSerializer<T> extends ICustomSerializable.ISerializer<T, CompoundTag> {
         String key();
     }
 }

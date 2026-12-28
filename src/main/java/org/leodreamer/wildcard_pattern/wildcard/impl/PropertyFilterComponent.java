@@ -1,54 +1,64 @@
 package org.leodreamer.wildcard_pattern.wildcard.impl;
 
-import com.gregtechceu.gtceu.api.GTCEuAPI;
 import com.gregtechceu.gtceu.api.data.chemical.material.Material;
 import com.gregtechceu.gtceu.api.data.chemical.material.properties.PropertyKey;
-import com.gregtechceu.gtceu.api.gui.GuiTextures;
-import com.gregtechceu.gtceu.common.data.GTMaterials;
-import com.lowdragmc.lowdraglib.gui.editor.ColorPattern;
+import com.gregtechceu.gtceu.api.registry.GTRegistries;
+import com.lowdragmc.lowdraglib.editor.ColorPattern;
 import com.lowdragmc.lowdraglib.gui.texture.IGuiTexture;
 import com.lowdragmc.lowdraglib.gui.texture.ResourceBorderTexture;
 import com.lowdragmc.lowdraglib.gui.widget.SelectorWidget;
 import com.lowdragmc.lowdraglib.gui.widget.WidgetGroup;
-import lombok.Getter;
+import java.util.List;
+import java.util.Set;
+import net.minecraft.core.HolderLookup.Provider;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.NotNull;
 import org.leodreamer.wildcard_pattern.api.IMaterialProperties;
 import org.leodreamer.wildcard_pattern.gui.NaiveItemTransfer;
 import org.leodreamer.wildcard_pattern.gui.PhantomGTMaterialSlot;
+import org.leodreamer.wildcard_pattern.gui.WildcardGuiTextures;
 import org.leodreamer.wildcard_pattern.lang.DataGenScanned;
 import org.leodreamer.wildcard_pattern.lang.RegisterLanguage;
 import org.leodreamer.wildcard_pattern.wildcard.WildcardSerializers;
 import org.leodreamer.wildcard_pattern.wildcard.feature.IWildcardFilterComponent;
-
-import java.util.List;
-
-import static com.gregtechceu.gtceu.api.data.chemical.material.properties.PropertyKey.*;
+import org.leodreamer.wildcard_pattern.wildcard.feature.IWildcardSerializable;
 
 @DataGenScanned
 public class PropertyFilterComponent implements IWildcardFilterComponent {
-
     private Material example;
     @NotNull
     private PropertyKey<?> property;
-    @Getter
     private boolean whitelist;
-
     private PhantomGTMaterialSlot exampleSlot;
     private SelectorWidget propertySelector;
     private WidgetGroup parent = null;
-
-    private static final IGuiTexture GROUP_BG_WHITE = ResourceBorderTexture.BUTTON_COMMON.copy()
-        .setColor(ColorPattern.YELLOW.color);
-    private static final IGuiTexture GROUP_BG_BLACK = ResourceBorderTexture.BUTTON_COMMON.copy()
-        .setColor(ColorPattern.ORANGE.color);
-
-    private static final PropertyKey<?>[] ALL_PROPERTY_KEYS = new PropertyKey[] { EMPTY, BLAST, ALLOY_BLAST, DUST,
-        FLUID_PIPE, FLUID, GEM, INGOT, POLYMER, ITEM_PIPE, ORE, TOOL, ROTOR, WIRE, WOOD, HAZARD };
+    private static final IGuiTexture GROUP_BG_WHITE = ResourceBorderTexture.BUTTON_COMMON.copy().setColor(ColorPattern.YELLOW.color);
+    private static final IGuiTexture GROUP_BG_BLACK = ResourceBorderTexture.BUTTON_COMMON.copy().setColor(ColorPattern.ORANGE.color);
+    private static final PropertyKey<?>[] ALL_PROPERTY_KEYS = new PropertyKey[]{
+        PropertyKey.EMPTY,
+        PropertyKey.BLAST,
+        PropertyKey.ALLOY_BLAST,
+        PropertyKey.DUST,
+        PropertyKey.FLUID_PIPE,
+        PropertyKey.FLUID,
+        PropertyKey.GEM,
+        PropertyKey.INGOT,
+        PropertyKey.POLYMER,
+        PropertyKey.ITEM_PIPE,
+        PropertyKey.ORE,
+        PropertyKey.TOOL,
+        PropertyKey.ROTOR,
+        PropertyKey.WIRE,
+        PropertyKey.WOOD,
+        PropertyKey.HAZARD
+    };
+    @RegisterLanguage("no property")
+    private static final String NO_PROPERTY = "sftcore.item.wildcard_pattern.filter.property.no_property";
 
     public static PropertyFilterComponent empty() {
-        return new PropertyFilterComponent(EMPTY, GTMaterials.NULL, false);
+        return new PropertyFilterComponent(PropertyKey.EMPTY, null, false);
     }
 
     public PropertyFilterComponent(@NotNull PropertyKey<?> property, Material example, boolean whitelist) {
@@ -60,119 +70,115 @@ public class PropertyFilterComponent implements IWildcardFilterComponent {
     @Override
     public void setWhitelist(boolean whiteList) {
         this.whitelist = whiteList;
-        if (parent != null) {
-            parent.setBackground(whiteList ? GROUP_BG_WHITE : GROUP_BG_BLACK);
+        if (this.parent != null) {
+            this.parent.setBackground(new IGuiTexture[]{whiteList ? GROUP_BG_WHITE : GROUP_BG_BLACK});
         }
     }
 
-    @Override
     public boolean test(Material material) {
-        return whitelist == material.hasProperty(property);
+        return this.whitelist == material.hasProperty(this.property);
     }
 
     @Override
     public void createUILine(WidgetGroup line) {
-        line.setBackground(whitelist ? GROUP_BG_WHITE : GROUP_BG_BLACK);
-        parent = line;
-
-        propertySelector = new MySelectorWidget(25, 5, 80, 15, getMaterialPropertyNames(example));
-        propertySelector.setOnChanged(this::updateProperty);
-        exampleSlot = new PhantomGTMaterialSlot(new NaiveItemTransfer(), 0, 3, 3, this::changeExample);
-
-        if (example != GTMaterials.NULL) {
-            exampleSlot.setMaterial(example);
+        line.setBackground(new IGuiTexture[]{this.whitelist ? GROUP_BG_WHITE : GROUP_BG_BLACK});
+        this.parent = line;
+        this.propertySelector = new PropertyFilterComponent.MySelectorWidget(25, 5, 80, 15, getMaterialPropertyNames(this.example));
+        this.propertySelector.setOnChanged(this::updateProperty);
+        this.exampleSlot = new PhantomGTMaterialSlot(new NaiveItemTransfer(), 0, 3, 3, this::changeExample);
+        if (this.example != null) {
+            this.exampleSlot.setMaterial(this.example);
         }
-        propertySelector.setValue(property.toString());
 
-        line.addWidget(exampleSlot);
-        line.addWidget(propertySelector);
+        this.propertySelector.setValue(this.property.toString());
+        line.addWidget(this.exampleSlot);
+        line.addWidget(this.propertySelector);
     }
 
-    @Override
-    public IWildcardSerializer<IWildcardFilterComponent> getSerializer() {
+    public IWildcardSerializable.IWildcardSerializer<IWildcardFilterComponent> getSerializer() {
         return WildcardSerializers.FILTER_PROPERTY;
     }
 
     private boolean changeExample(Material material) {
-        var ok = material != GTMaterials.NULL;
+        boolean ok = material != null;
         if (ok) {
             this.example = material;
-            var flags = getMaterialPropertyNames(material);
-            propertySelector.setCandidates(flags);
-            propertySelector.setValue(flags.get(0));
-            updateProperty(flags.get(0));
+            List<String> flags = getMaterialPropertyNames(material);
+            this.propertySelector.setCandidates(flags);
+            this.propertySelector.setValue(flags.get(0));
+            this.updateProperty(flags.get(0));
         }
+
         return ok;
     }
 
     private void updateProperty(String propName) {
-        if (propName == null || propName.isEmpty()) {
-            property = EMPTY;
+        if (propName != null && !propName.isEmpty()) {
+            this.property = getPropertyByName(propName);
         } else {
-            property = getPropertyByName(propName);
+            this.property = PropertyKey.EMPTY;
         }
     }
 
     private static PropertyKey<?> getPropertyByName(String propName) {
-        for (var key : ALL_PROPERTY_KEYS) {
+        for (PropertyKey<?> key : ALL_PROPERTY_KEYS) {
             if (key.toString().equalsIgnoreCase(propName)) {
                 return key;
             }
         }
-        return EMPTY;
+
+        return PropertyKey.EMPTY;
     }
 
     @Override
     public void onSave() {
-        example = exampleSlot.getMaterial();
-        updateProperty(propertySelector.getValue());
+        this.example = this.exampleSlot.getMaterial();
+        this.updateProperty(this.propertySelector.getValue());
     }
-
-    @RegisterLanguage("no property")
-    private static final String NO_PROPERTY = "sftcore.item.wildcard_pattern.filter.property.no_property";
 
     private static List<String> getMaterialPropertyNames(Material material) {
-        var flags = ((IMaterialProperties) material.getProperties()).wildcard$getProperties();
-        if (flags.isEmpty()) {
-            return List.of(Component.translatable(NO_PROPERTY).getString());
-        }
-        return flags.stream().map(PropertyKey::toString).toList();
+        Set<PropertyKey<?>> flags = material == null ? Set.of() : ((IMaterialProperties)material.getProperties()).wildcard$getProperties();
+        return flags.isEmpty()
+            ? List.of(Component.translatable("sftcore.item.wildcard_pattern.filter.property.no_property").getString())
+            : flags.stream().<String>map(PropertyKey::toString).toList();
     }
 
-    public static class Serializer implements IWildcardSerializer<IWildcardFilterComponent> {
+    @Override
+    public boolean isWhitelist() {
+        return this.whitelist;
+    }
 
+    private static class MySelectorWidget extends SelectorWidget {
+        public MySelectorWidget(int x, int y, int width, int height, List<String> candidates) {
+            super(x, y, width, height, candidates, ColorPattern.WHITE.color);
+            this.button.setBackground(new IGuiTexture[]{WildcardGuiTextures.BUTTON});
+            this.textTexture.setColor(ColorPattern.DARK_GRAY.color);
+        }
+    }
+
+    public static class Serializer implements IWildcardSerializable.IWildcardSerializer<IWildcardFilterComponent> {
         @Override
         public String key() {
             return "property";
         }
 
-        @Override
-        public @NotNull CompoundTag serialize(IWildcardFilterComponent component) {
-            var tag = new CompoundTag();
-            var simple = (PropertyFilterComponent) component;
+        @NotNull
+        public CompoundTag serialize(IWildcardFilterComponent component, Provider registries) {
+            CompoundTag tag = new CompoundTag();
+            PropertyFilterComponent simple = (PropertyFilterComponent)component;
             tag.putBoolean("whitelist", simple.whitelist);
-            tag.putString("example", simple.example.getResourceLocation().toString());
+            tag.putString("example", simple.example == null ? "" : simple.example.getResourceLocation().toString());
             tag.putString("flag", simple.property.toString());
             return tag;
         }
 
-        @Override
-        public @NotNull IWildcardFilterComponent deserialize(CompoundTag nbt) {
-            var whitelist = nbt.getBoolean("whitelist");
-            var materialId = nbt.getString("example");
-            var flag = getPropertyByName(nbt.getString("flag"));
-            var material = GTCEuAPI.materialManager.getMaterial(materialId);
-            if (material == null) material = GTMaterials.NULL;
+        @NotNull
+        public IWildcardFilterComponent deserialize(CompoundTag nbt, Provider registries) {
+            boolean whitelist = nbt.getBoolean("whitelist");
+            String materialId = nbt.getString("example");
+            PropertyKey<?> flag = PropertyFilterComponent.getPropertyByName(nbt.getString("flag"));
+            Material material = (Material)GTRegistries.MATERIALS.get(ResourceLocation.tryParse(materialId));
             return new PropertyFilterComponent(flag, material, whitelist);
-        }
-    }
-
-    private static class MySelectorWidget extends SelectorWidget {
-
-        public MySelectorWidget(int x, int y, int width, int height, List<String> candidates) {
-            super(x, y, width, height, candidates, ColorPattern.WHITE.color);
-            button.setBackground(GuiTextures.BUTTON);
-            textTexture.setColor(ColorPattern.DARK_GRAY.color);
         }
     }
 }

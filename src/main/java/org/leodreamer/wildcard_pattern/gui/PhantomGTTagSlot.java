@@ -1,49 +1,46 @@
 package org.leodreamer.wildcard_pattern.gui;
 
-import com.gregtechceu.gtceu.api.GTCEuAPI;
+import com.gregtechceu.gtceu.api.data.chemical.material.Material;
+import com.gregtechceu.gtceu.api.registry.GTRegistries;
 import com.lowdragmc.lowdraglib.gui.widget.PhantomSlotWidget;
-import com.lowdragmc.lowdraglib.side.item.IItemTransfer;
-import net.minecraft.world.item.ItemStack;
-
 import java.util.function.Predicate;
+import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.ItemStack;
+import net.neoforged.neoforge.items.IItemHandlerModifiable;
 
 public class PhantomGTTagSlot extends PhantomSlotWidget {
     private final Predicate<GenericGTTag> validator;
 
-    public PhantomGTTagSlot(
-        IItemTransfer itemHandler,
-        int slotIndex,
-        int xPosition,
-        int yPosition,
-        Predicate<GenericGTTag> validator
-    ) {
+    public PhantomGTTagSlot(IItemHandlerModifiable itemHandler, int slotIndex, int xPosition, int yPosition, Predicate<GenericGTTag> validator) {
         super(itemHandler, slotIndex, xPosition, yPosition);
         this.validator = validator;
     }
 
     public void setTag(GenericGTTag tag) {
-        var handler = getHandler();
-        if (handler == null) return;
-        handler.set(findExampleForTag(tag));
+        Slot handler = this.getHandler();
+        if (handler != null) {
+            handler.set(findExampleForTag(tag));
+        }
     }
 
     public GenericGTTag getTag() {
-        var handler = getHandler();
-        if (handler == null) return GenericGTTag.EMPTY;
-        return getItemTag(handler.getItem());
+        Slot handler = this.getHandler();
+        return handler == null ? GenericGTTag.EMPTY : getItemTag(handler.getItem());
     }
 
-    @Override
     public void onSlotChanged() {
         super.onSlotChanged();
-        validator.test(getTag());
+        this.validator.test(this.getTag());
     }
 
     private static ItemStack findExampleForTag(GenericGTTag tag) {
-        for (var mat : GTCEuAPI.materialManager.getRegisteredMaterials()) {
-            var stack = tag.createItemOrBucket(mat);
-            if (!stack.isEmpty()) return stack;
+        for (Material mat : GTRegistries.MATERIALS) {
+            ItemStack stack = tag.createItemOrBucket(mat);
+            if (!stack.isEmpty()) {
+                return stack;
+            }
         }
+
         return ItemStack.EMPTY;
     }
 

@@ -4,113 +4,126 @@ import appeng.api.crafting.IPatternDetails;
 import appeng.api.stacks.AEFluidKey;
 import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.GenericStack;
-import com.gregtechceu.gtceu.api.gui.GuiTextures;
+import com.lowdragmc.lowdraglib.gui.texture.IGuiTexture;
+import com.lowdragmc.lowdraglib.gui.texture.ItemStackTexture;
 import com.lowdragmc.lowdraglib.gui.texture.TextTexture;
-import com.lowdragmc.lowdraglib.gui.widget.*;
-import com.lowdragmc.lowdraglib.misc.FluidStorage;
-import com.lowdragmc.lowdraglib.side.fluid.FluidStack;
+import com.lowdragmc.lowdraglib.gui.widget.ImageWidget;
+import com.lowdragmc.lowdraglib.gui.widget.TankWidget;
+import com.lowdragmc.lowdraglib.gui.widget.Widget;
+import com.lowdragmc.lowdraglib.gui.widget.WidgetGroup;
+import java.util.Arrays;
+import java.util.Iterator;
+import java.util.List;
+import java.util.function.Supplier;
+import java.util.stream.Stream;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.level.Level;
+import net.neoforged.neoforge.fluids.capability.templates.FluidTank;
 import org.jetbrains.annotations.Nullable;
-import org.leodreamer.wildcard_pattern.gui.NaiveItemTransfer;
+import org.leodreamer.wildcard_pattern.gui.WildcardGuiTextures;
 import org.leodreamer.wildcard_pattern.lang.DataGenScanned;
 import org.leodreamer.wildcard_pattern.lang.RegisterLanguage;
 import org.leodreamer.wildcard_pattern.util.MathUtils;
 import org.leodreamer.wildcard_pattern.wildcard.WildcardPatternLogic;
 
-import java.util.Arrays;
-import java.util.List;
-import java.util.stream.Stream;
-
 @DataGenScanned
 public class WildcardIndexPage extends WidgetGroup {
-
-    private WidgetGroup inputGroup, outputGroup;
-    private final List<IPatternDetails> patterns;
-    int tick = 0;
+    private final Supplier<ItemStack> edited;
+    private final Level level;
+    private final WidgetGroup inputGroup;
+    private final WidgetGroup outputGroup;
+    private List<IPatternDetails> patterns = List.of();
+    private CustomData previousData;
+    private int tick;
     private static final int PATTERN_CYCLE = 20;
-
     @RegisterLanguage("%d Patterns Available")
     static final String PATTERNS_AVAILABLE = "sftcore.item.wildcard_pattern.patterns_available";
 
-    public WildcardIndexPage(WildcardPatternLogic logic, Level level, int x, int y, int width, int height) {
+    public WildcardIndexPage(Supplier<ItemStack> edited, Level level, int x, int y, int width, int height) {
         super(x, y, width, height);
-
-        patterns = logic.generateAllPatterns(level).toList();
-        var component = Component.translatable(PATTERNS_AVAILABLE, patterns.size());
-        // Use TextTextureWidget here will cause weird bugs on LabelWidget in other pages.
-        // IDK why... LDLib what are u doing???
-        addWidget(new ImageWidget(x + 2, y + 2, width - 4, 15,
-            () -> new TextTexture(component.getString())));
-
-        initPatternDisplay();
-        displayPattern(patterns.isEmpty() ? null : patterns.get(0));
-    }
-
-    private void initPatternDisplay() {
-        int w = getSizeWidth(), h = getSizeHeight();
-
-        inputGroup = new WidgetGroup(10, 18, (w - 10) / 2, h - 20);
-        outputGroup = new WidgetGroup((w + 30) / 2, 18, (w - 10) / 2, h - 20);
-
-        var bar = new Widget((w - 10) / 2, 32, 15, 10).setBackground(
-            GuiTextures.PROGRESS_BAR_ARROW.getSubTexture(0, 0, 1, 0.5)
+        this.edited = edited;
+        this.level = level;
+        this.addWidget(
+            new ImageWidget(
+                2,
+                2,
+                width - 4,
+                15,
+                () -> new TextTexture(
+                        Component.translatable("sftcore.item.wildcard_pattern.patterns_available", new Object[]{this.patterns.size()}).getString()
+                    )
+            )
         );
-
-        addWidget(inputGroup);
-        addWidget(bar);
-        addWidget(outputGroup);
+        this.inputGroup = new WidgetGroup(4, 20, 54, 36);
+        this.outputGroup = new WidgetGroup(width - 58, 20, 54, 36);
+        this.addWidget(this.inputGroup);
+        this.addWidget(
+            new Widget(width / 2 - 8, 32, 15, 10).setBackground(new IGuiTexture[]{WildcardGuiTextures.PROGRESS_BAR_ARROW.getSubTexture(0.0, 0.0, 1.0, 0.5)})
+        );
+        this.addWidget(this.outputGroup);
+        this.refreshPatterns();
     }
 
-    @Override
+    private void refreshPatterns() {
+        ItemStack stack = this.edited.get();
+        CustomData data = (CustomData)stack.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY);
+        if (!data.equals(this.previousData)) {
+            this.previousData = data;
+            this.patterns = WildcardPatternLogic.on(stack, this.level.registryAccess()).generateAllPatterns(this.level).toList();
+            this.tick = 0;
+            this.displayPattern(this.patterns.isEmpty() ? null : this.patterns.getFirst());
+        }
+    }
+
     public void updateScreen() {
         super.updateScreen();
-        if (++tick % PATTERN_CYCLE == 0) {
-            if (patterns.isEmpty()) {
-                displayPattern(null);
-            } else {
-                displayPattern(patterns.get((tick / PATTERN_CYCLE) % patterns.size()));
-            }
+        if (++this.tick % 20 == 0) {
+            this.refreshPatterns();
+            this.displayPattern(this.patterns.isEmpty() ? null : this.patterns.get(this.tick / 20 % this.patterns.size()));
         }
     }
 
     private void displayPattern(@Nullable IPatternDetails pattern) {
-        if (pattern == null) {
-            displayPatternSlots(inputGroup, Stream.of());
-            displayPatternSlots(outputGroup, Stream.of());
-        } else {
-            displayPatternSlots(
-                inputGroup, Arrays.stream(pattern.getInputs())
-                    .map(i -> new GenericStack(i.getPossibleInputs()[0].what(), i.getMultiplier()))
-            );
-            displayPatternSlots(outputGroup, Arrays.stream(pattern.getOutputs()));
-        }
+        this.displayPatternSlots(
+            this.inputGroup,
+            pattern == null
+                ? Stream.empty()
+                : Arrays.stream(pattern.getInputs())
+                    .map(
+                        input -> new GenericStack(
+                                input.getPossibleInputs()[0].what(), Math.multiplyExact(input.getPossibleInputs()[0].amount(), input.getMultiplier())
+                            )
+                    )
+        );
+        this.displayPatternSlots(this.outputGroup, pattern == null ? Stream.empty() : pattern.getOutputs().stream());
     }
 
     private void displayPatternSlots(WidgetGroup group, Stream<GenericStack> stacks) {
         group.clearAllWidgets();
-        var iterator = stacks.iterator();
-        for (int r = 0; r < 2; r++) {
-            for (int c = 0; c < 3; c++) {
-                if (!iterator.hasNext()) {
-                    var slot = new SlotWidget(new NaiveItemTransfer(), 0, 18 * c, 18 * r, false, false);
-                    group.addWidget(slot);
-                    continue;
-                }
+        Iterator<GenericStack> iterator = stacks.iterator();
 
-                var next = iterator.next();
+        for (int slot = 0; slot < 6; slot++) {
+            int x = slot % 3 * 18;
+            int y = slot / 3 * 18;
+            group.addWidget(new Widget(x, y, 18, 18).setBackground(new IGuiTexture[]{WildcardGuiTextures.SLOT}));
+            if (iterator.hasNext()) {
+                GenericStack next = iterator.next();
                 if (next.what() instanceof AEItemKey item) {
-                    var slot = new SlotWidget(new NaiveItemTransfer(), 0, 18 * c, 18 * r, false, false);
-                    var handler = slot.getHandler();
-                    if (handler == null) continue;
-                    handler.set(item.toStack(MathUtils.saturatedCast(next.amount())));
-                    group.addWidget(slot);
+                    group.addWidget(
+                        new ImageWidget(x + 1, y + 1, 16, 16, new ItemStackTexture(new ItemStack[]{item.toStack(MathUtils.saturatedCast(next.amount()))}))
+                            .setHoverTooltips(new Component[]{item.getDisplayName(), Component.literal(Long.toString(next.amount()))})
+                    );
                 } else if (next.what() instanceof AEFluidKey fluid) {
-                    var storage = new FluidStorage(Integer.MAX_VALUE);
-                    storage.setFluid(FluidStack.create(fluid.getFluid(), MathUtils.saturatedCast(next.amount())));
-                    var slot = new TankWidget(storage, 18 * c, 18 * r, false, false)
-                        .setBackground(GuiTextures.SLOT).setClientSideWidget();
-                    group.addWidget(slot);
+                    FluidTank storage = new FluidTank(Integer.MAX_VALUE);
+                    storage.setFluid(fluid.toStack(MathUtils.saturatedCast(next.amount())));
+                    group.addWidget(
+                        new TankWidget(storage, x, y, false, false)
+                            .setClientSideWidget()
+                            .setHoverTooltips(new Component[]{fluid.getDisplayName(), Component.literal(Long.toString(next.amount()))})
+                    );
                 }
             }
         }

@@ -1,112 +1,126 @@
 package org.leodreamer.wildcard_pattern.wildcard.impl;
 
+import appeng.api.stacks.AEFluidKey;
 import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.GenericStack;
 import com.gregtechceu.gtceu.api.data.chemical.material.Material;
-import com.lowdragmc.lowdraglib.gui.editor.ColorPattern;
+import com.lowdragmc.lowdraglib.editor.ColorPattern;
 import com.lowdragmc.lowdraglib.gui.texture.IGuiTexture;
 import com.lowdragmc.lowdraglib.gui.texture.ResourceBorderTexture;
-import com.lowdragmc.lowdraglib.gui.widget.*;
+import com.lowdragmc.lowdraglib.gui.widget.LabelWidget;
+import com.lowdragmc.lowdraglib.gui.widget.PhantomSlotWidget;
+import com.lowdragmc.lowdraglib.gui.widget.SlotWidget;
+import com.lowdragmc.lowdraglib.gui.widget.TextFieldWidget;
+import com.lowdragmc.lowdraglib.gui.widget.WidgetGroup;
+import net.minecraft.core.HolderLookup.Provider;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.BucketItem;
-import net.minecraft.world.item.Items;
-import net.minecraftforge.fluids.FluidStack;
+import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import org.leodreamer.wildcard_pattern.gui.NaiveItemTransfer;
-import org.leodreamer.wildcard_pattern.util.MathUtils;
+import org.leodreamer.wildcard_pattern.gui.WildcardLongAmountField;
 import org.leodreamer.wildcard_pattern.wildcard.WildcardSerializers;
 import org.leodreamer.wildcard_pattern.wildcard.feature.IWildcardIOComponent;
+import org.leodreamer.wildcard_pattern.wildcard.feature.IWildcardSerializable;
 
 public class SimpleIOComponent implements IWildcardIOComponent {
-
-    @NotNull
+    @Nullable
     private GenericStack stack;
+    private long amount;
     private SlotWidget itemSlot;
     private TextFieldWidget amountEdit;
-    private static final IGuiTexture GROUP_BG = ResourceBorderTexture.BUTTON_COMMON.copy()
-        .setColor(ColorPattern.CYAN.color);
+    private static final IGuiTexture GROUP_BG = ResourceBorderTexture.BUTTON_COMMON.copy().setColor(ColorPattern.CYAN.color);
 
     public static SimpleIOComponent empty() {
-        return new SimpleIOComponent(new GenericStack(AEItemKey.of(Items.AIR), 1));
+        return new SimpleIOComponent(null);
     }
 
-    public SimpleIOComponent(@NotNull GenericStack stack) {
+    public SimpleIOComponent(@Nullable GenericStack stack) {
         this.stack = stack;
+        this.amount = stack == null ? 1L : Math.max(1L, stack.amount());
     }
 
     @Override
     public GenericStack apply(Material material) {
-        if (stack.what() instanceof AEItemKey item && item.getItem() instanceof BucketItem bucket) {
-            return GenericStack.fromFluidStack(new FluidStack(bucket.getFluid(), MathUtils.saturatedCast(stack.amount())));
+        if (this.stack == null) {
+            return null;
+        } else {
+            if (this.stack.what() instanceof AEItemKey item && item.getItem() instanceof BucketItem bucket) {
+                AEFluidKey key = AEFluidKey.of(bucket.content);
+                return key == null ? null : new GenericStack(key, this.stack.amount());
+            }
+
+            return this.stack;
         }
-        return stack;
     }
 
-    @Override
-    public IWildcardSerializer<IWildcardIOComponent> getSerializer() {
+    public IWildcardSerializable.IWildcardSerializer<IWildcardIOComponent> getSerializer() {
         return WildcardSerializers.IO_SIMPLE;
     }
 
     @Override
     public void createUILine(WidgetGroup line) {
-        line.setBackground(GROUP_BG);
-
-        itemSlot = new PhantomSlotWidget(new NaiveItemTransfer(), 0, 3, 3);
-        if (stack.what() instanceof AEItemKey item) {
-            var handler = itemSlot.getHandler();
+        line.setBackground(new IGuiTexture[]{GROUP_BG});
+        this.itemSlot = new PhantomSlotWidget(new NaiveItemTransfer(), 0, 3, 3);
+        this.itemSlot.setId("wildcard_simple_item");
+        if (this.stack != null) {
+            Slot handler = this.itemSlot.getHandler();
             if (handler != null) {
-                handler.set(item.toStack());
+                handler.set(this.stack.what() instanceof AEItemKey item ? item.toStack(1) : GenericStack.wrapInItemStack(this.stack));
             }
         }
-        amountEdit = new TextFieldWidget(80, 5, 50, 15, this::getAmount, this::setAmount);
-        amountEdit.setNumbersOnly(0, Integer.MAX_VALUE);
 
-        line.addWidget(itemSlot);
+        this.amountEdit = new WildcardLongAmountField(80, 5, 50, 15, this::getAmount, this::setAmount);
+        this.amountEdit.setCurrentString(this.amount).setId("wildcard_simple_quantity");
+        line.addWidget(this.itemSlot);
         line.addWidget(new LabelWidget(70, 7, "x"));
-        line.addWidget(amountEdit);
+        line.addWidget(this.amountEdit);
     }
 
     private String getAmount() {
-        return Integer.toString(MathUtils.saturatedCast(stack.amount()));
+        return Long.toString(this.amount);
     }
 
     private void setAmount(String str) {
-        stack = new GenericStack(stack.what(), Integer.parseInt(str));
+        this.amount = Long.parseLong(str);
+        if (this.stack != null) {
+            this.stack = new GenericStack(this.stack.what(), this.amount);
+        }
     }
 
     @Override
     public void onSave() {
-        var handler = itemSlot.getHandler();
-        if (handler == null) return;
-
-        var itemStack = handler.getItem().copy();
-        int count = Integer.parseInt(amountEdit.getCurrentString());
-        itemStack.setCount(count);
-        var genericStack = GenericStack.fromItemStack(itemStack);
-        stack = genericStack == null ? empty().stack : genericStack;
+        Slot handler = this.itemSlot.getHandler();
+        if (handler != null) {
+            ItemStack itemStack = handler.getItem().copy();
+            this.amount = Long.parseLong(this.amountEdit.getCurrentString());
+            GenericStack genericStack = GenericStack.fromItemStack(itemStack);
+            this.stack = genericStack == null ? null : new GenericStack(genericStack.what(), this.amount);
+        }
     }
 
     @Override
     public String toString() {
-        return "Component " + stack;
+        return "Component " + this.stack;
     }
 
-    public static class Serializer implements IWildcardSerializer<IWildcardIOComponent> {
-
+    public static class Serializer implements IWildcardSerializable.IWildcardSerializer<IWildcardIOComponent> {
         @Override
         public String key() {
             return "simple";
         }
 
-        @Override
-        public @NotNull CompoundTag serialize(IWildcardIOComponent component) {
-            return GenericStack.writeTag(((SimpleIOComponent) component).stack);
+        @NotNull
+        public CompoundTag serialize(IWildcardIOComponent component, Provider registries) {
+            return GenericStack.writeTag(registries, ((SimpleIOComponent)component).stack);
         }
 
-        @Override
-        public @NotNull SimpleIOComponent deserialize(CompoundTag nbt) {
-            var stack = GenericStack.readTag(nbt);
-            return stack == null ? empty() : new SimpleIOComponent(stack);
+        @NotNull
+        public SimpleIOComponent deserialize(CompoundTag nbt, Provider registries) {
+            GenericStack stack = GenericStack.readTag(registries, nbt);
+            return stack == null ? SimpleIOComponent.empty() : new SimpleIOComponent(stack);
         }
     }
 }

@@ -1,75 +1,84 @@
 package org.leodreamer.wildcard_pattern.mixin;
 
 import appeng.api.crafting.IPatternDetails;
-import appeng.api.crafting.PatternDetailsHelper;
+import appeng.api.crafting.IPatternDetails.IInput;
 import appeng.api.networking.IManagedGridNode;
 import appeng.api.networking.crafting.ICraftingProvider;
 import appeng.api.stacks.AEKey;
+import appeng.api.stacks.GenericStack;
 import appeng.helpers.patternprovider.PatternProviderLogic;
 import appeng.helpers.patternprovider.PatternProviderLogicHost;
 import appeng.util.inv.AppEngInternalInventory;
-import org.leodreamer.wildcard_pattern.WildcardItems;
-import org.leodreamer.wildcard_pattern.wildcard.WildcardPatternLogic;
-import org.spongepowered.asm.mixin.*;
-
 import java.util.List;
 import java.util.Set;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
+import org.leodreamer.wildcard_pattern.WildcardItems;
+import org.leodreamer.wildcard_pattern.wildcard.WildcardPatternLogic;
+import org.spongepowered.asm.mixin.Final;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-@Mixin(PatternProviderLogic.class)
+@Mixin({PatternProviderLogic.class})
 public abstract class PatternProviderLogicMixin {
-
-    @Shadow(remap = false)
+    @Shadow(
+        remap = false
+    )
     @Final
     private List<IPatternDetails> patterns;
-
-    @Shadow(remap = false)
+    @Shadow(
+        remap = false
+    )
     @Final
     private Set<AEKey> patternInputs;
-
-    @Shadow(remap = false)
+    @Shadow(
+        remap = false
+    )
     @Final
     private AppEngInternalInventory patternInventory;
-
-    @Shadow(remap = false)
+    @Shadow(
+        remap = false
+    )
     @Final
     private PatternProviderLogicHost host;
-
-    @Shadow(remap = false)
+    @Shadow(
+        remap = false
+    )
     @Final
     private IManagedGridNode mainNode;
 
-    /**
-     * @author LeoDreamer
-     * @reason Let the pattern support wildcard patterns
-     */
-    @Overwrite(remap = false)
-    public void updatePatterns() {
-        patterns.clear();
-        patternInputs.clear();
-        var level = host.getBlockEntity().getLevel();
+    @Inject(
+        method = {"updatePatterns"},
+        at = {@At("RETURN")},
+        remap = false,
+        require = 1
+    )
+    private void wildcard$expandPatterns(CallbackInfo ci) {
+        Level level = this.host.getBlockEntity().getLevel();
+        if (level != null) {
+            boolean changed = false;
 
-        for (var stack : patternInventory) {
-            // injected by Wildcard
-            if (stack.is(WildcardItems.WILDCARD_PATTERN.asItem())) {
-                WildcardPatternLogic.decodePatterns(stack, level)
-                    .forEach(this::wildcard$updatePattern);
-                continue;
-            }
-            var details = PatternDetailsHelper.decodePattern(stack, level);
-            wildcard$updatePattern(details);
-        }
+            for (ItemStack stack : this.patternInventory) {
+                if (stack.is((Item)WildcardItems.WILDCARD_PATTERN.get())) {
+                    changed = true;
+                    WildcardPatternLogic.decodePatterns(stack, level).forEach(details -> {
+                        this.patterns.add(details);
 
-        ICraftingProvider.requestUpdate(mainNode);
-    }
-
-    @Unique
-    private void wildcard$updatePattern(IPatternDetails details) {
-        if (details != null) {
-            patterns.add(details);
-            for (var input : details.getInputs()) {
-                for (var inputCandidate : input.getPossibleInputs()) {
-                    patternInputs.add(inputCandidate.what().dropSecondary());
+                        for (IInput input : details.getInputs()) {
+                            for (GenericStack candidate : input.getPossibleInputs()) {
+                                this.patternInputs.add(candidate.what().dropSecondary());
+                            }
+                        }
+                    });
                 }
+            }
+
+            if (changed) {
+                ICraftingProvider.requestUpdate(this.mainNode);
             }
         }
     }

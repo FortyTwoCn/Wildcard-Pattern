@@ -2,81 +2,93 @@ package org.leodreamer.wildcard_pattern.gui;
 
 import com.gregtechceu.gtceu.api.data.chemical.ChemicalHelper;
 import com.gregtechceu.gtceu.api.data.chemical.material.Material;
+import com.gregtechceu.gtceu.api.data.chemical.material.properties.FluidProperty;
 import com.gregtechceu.gtceu.api.data.chemical.material.properties.PropertyKey;
+import com.gregtechceu.gtceu.api.data.chemical.material.stack.MaterialEntry;
 import com.gregtechceu.gtceu.api.data.tag.TagPrefix;
+import com.gregtechceu.gtceu.api.registry.GTRegistries;
 import com.gregtechceu.gtceu.api.fluids.store.FluidStorageKey;
-import com.gregtechceu.gtceu.common.data.GTMaterials;
 import com.lowdragmc.lowdraglib.gui.widget.PhantomSlotWidget;
-import com.lowdragmc.lowdraglib.side.item.IItemTransfer;
-import net.minecraft.world.item.ItemStack;
-
 import java.util.function.Predicate;
+import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.BucketItem;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.material.Fluid;
+import net.neoforged.neoforge.items.IItemHandlerModifiable;
 
 public class PhantomGTMaterialSlot extends PhantomSlotWidget {
-
     private final Predicate<Material> validator;
 
-    public PhantomGTMaterialSlot(
-        IItemTransfer itemHandler,
-        int slotIndex,
-        int xPosition,
-        int yPosition,
-        Predicate<Material> validator
-    ) {
+    public PhantomGTMaterialSlot(IItemHandlerModifiable itemHandler, int slotIndex, int xPosition, int yPosition, Predicate<Material> validator) {
         super(itemHandler, slotIndex, xPosition, yPosition);
         this.validator = validator;
     }
 
     public void setMaterial(Material material) {
-        var handler = getHandler();
-        if (handler == null) return;
-        handler.set(findExampleForMaterial(material));
+        Slot handler = this.getHandler();
+        if (handler != null) {
+            handler.set(findExampleForMaterial(material));
+        }
     }
 
     public Material getMaterial() {
-        var handler = getHandler();
-        if (handler == null) return GTMaterials.NULL;
-        return getItemMaterial(handler.getItem());
+        Slot handler = this.getHandler();
+        return handler == null ? null : getItemMaterial(handler.getItem());
     }
 
     private static Material getItemMaterial(ItemStack stack) {
-        var entry = ChemicalHelper.getMaterial(stack.getItem());
-        return entry == null ? GTMaterials.NULL : entry.material();
+        MaterialEntry entry = ChemicalHelper.getMaterialEntry(stack.getItem());
+        if (entry != null && entry.material() != null) {
+            return entry.material();
+        } else {
+            if (stack.getItem() instanceof BucketItem bucket) {
+                Material material = ChemicalHelper.getMaterial(bucket.content);
+                if (material != null) {
+                    return material;
+                }
+            }
+
+            return null;
+        }
     }
 
-    @Override
     public void onSlotChanged() {
         super.onSlotChanged();
-        validator.test(getMaterial());
+        this.validator.test(this.getMaterial());
     }
 
     private static ItemStack findExampleForMaterial(Material material) {
-        if (material == GTMaterials.NULL) return ItemStack.EMPTY;
+        if (material == null) {
+            return ItemStack.EMPTY;
+        } else {
+            ItemStack dust = ChemicalHelper.get(TagPrefix.dust.value(), material);
+            if (!dust.isEmpty()) {
+                return dust;
+            } else {
+                try {
+                    Fluid fluid = material.getFluid();
+                    return fluid.getBucket().getDefaultInstance();
+                } catch (Exception missingFluid) {
+                    for (TagPrefix tag : GTRegistries.TAG_PREFIXES) {
+                        ItemStack stack = ChemicalHelper.get(tag, material);
+                        if (!stack.isEmpty()) {
+                            return stack;
+                        }
+                    }
 
-        // dust & fluid first
-        var dust = ChemicalHelper.get(TagPrefix.dust, material);
-        if (!dust.isEmpty()) return dust;
+                    for (FluidStorageKey tagx : FluidStorageKey.allKeys()) {
+                        try {
+                            Fluid fluidx = ((FluidProperty)material.getProperty(PropertyKey.FLUID)).getStorage().get(tagx);
+                            if (fluidx != null) {
+                                return fluidx.getBucket().getDefaultInstance();
+                            }
+                        } catch (Exception ignored) {
+                        }
+                    }
 
-        try {
-            var fluid = material.getFluid();
-            return fluid.getBucket().getDefaultInstance();
-        } catch (Exception ignored) {
-        }
-
-        // Maybe some very special materials. Scan it.
-        for (var tag : TagPrefix.values()) {
-            var stack = ChemicalHelper.get(tag, material);
-            if (!stack.isEmpty()) return stack;
-        }
-
-        for (var tag : FluidStorageKey.allKeys()) {
-            try {
-                var fluid = material.getProperty(PropertyKey.FLUID).getStorage().get(tag);
-                if (fluid == null) continue;
-                return fluid.getBucket().getDefaultInstance();
-            } catch (Exception ignored) {
+                    return ItemStack.EMPTY;
+                }
             }
         }
-        return ItemStack.EMPTY;
     }
 }

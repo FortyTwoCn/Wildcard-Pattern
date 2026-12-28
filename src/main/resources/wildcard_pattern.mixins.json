@@ -2,8 +2,7 @@
   "required": true,
   "minVersion": "0.8",
   "package": "org.leodreamer.wildcard_pattern.mixin",
-  "compatibilityLevel": "JAVA_8",
-  "refmap": "wildcard_pattern.refmap.json",
+  "compatibilityLevel": "JAVA_21",
   "mixins": [
     "MaterialFlagsMixin",
     "MaterialMixin",
@@ -11,8 +10,7 @@
     "PatternDetailsHelperMixin",
     "PatternProviderLogicMixin"
   ],
-  "client": [
-  ],
+  "client": [],
   "injectors": {
     "defaultRequire": 1
   },

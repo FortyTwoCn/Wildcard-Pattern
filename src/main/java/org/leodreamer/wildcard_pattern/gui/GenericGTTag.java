@@ -1,141 +1,178 @@
 package org.leodreamer.wildcard_pattern.gui;
 
+import com.google.common.base.CaseFormat;
+import com.gregtechceu.gtceu.api.registry.GTRegistries;
+import appeng.api.stacks.AEFluidKey;
+import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.GenericStack;
 import com.gregtechceu.gtceu.api.data.chemical.ChemicalHelper;
 import com.gregtechceu.gtceu.api.data.chemical.material.Material;
+import com.gregtechceu.gtceu.api.data.chemical.material.properties.FluidProperty;
 import com.gregtechceu.gtceu.api.data.chemical.material.properties.PropertyKey;
+import com.gregtechceu.gtceu.api.data.chemical.material.stack.MaterialEntry;
 import com.gregtechceu.gtceu.api.data.tag.TagPrefix;
 import com.gregtechceu.gtceu.api.fluids.store.FluidStorageKey;
 import com.gregtechceu.gtceu.api.fluids.store.FluidStorageKeys;
-import com.gregtechceu.gtceu.api.item.GTBucketItem;
+import com.gregtechceu.gtceu.common.item.GTBucketItem;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.BucketItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.material.Fluid;
-import net.minecraftforge.fluids.FluidStack;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import org.leodreamer.wildcard_pattern.util.ReflectUtils;
 
 public class GenericGTTag {
-
+    @Nullable
     private final TagPrefix itemTag;
     @Nullable
     private final FluidStorageKey fluidTag;
-    private final GenericType type;
+    private final GenericGTTag.GenericType type;
+    @Nullable
+    public static final TagPrefix ITEM_NULL = null;
+    public static final GenericGTTag EMPTY = new GenericGTTag(GenericGTTag.GenericType.ITEM, null, null);
 
-    public enum GenericType {
-
-        ITEM("item"),
-        FLUID("fluid");
-
-        public final String key;
-
-        GenericType(String key) {
-            this.key = key;
-        }
-    }
-
-    // I Hate U GTM! Why you do not introduce an empty object until GTM1.6+?
-    public static final TagPrefix ITEM_NULL = new TagPrefix("null");
-    // What is even worse that I cannot create an empty fluid storage key,
-    // as the constructor is private. So use null anyway...
-    public static final GenericGTTag EMPTY = item(ITEM_NULL);
-
-    private GenericGTTag(GenericType type, TagPrefix itemTag, @Nullable FluidStorageKey fluidTag) {
+    private GenericGTTag(GenericGTTag.GenericType type, TagPrefix itemTag, @Nullable FluidStorageKey fluidTag) {
         this.type = type;
         this.itemTag = itemTag;
         this.fluidTag = fluidTag;
     }
 
-    public static GenericGTTag item(@NotNull TagPrefix itemTag) {
-        return new GenericGTTag(GenericType.ITEM, itemTag, null);
+    public static GenericGTTag item(@Nullable TagPrefix itemTag) {
+        return itemTag == null ? EMPTY : new GenericGTTag(GenericGTTag.GenericType.ITEM, itemTag, null);
     }
 
     public static GenericGTTag fluid(@Nullable FluidStorageKey fluidTag) {
-        return new GenericGTTag(GenericType.FLUID, null, fluidTag);
+        return new GenericGTTag(GenericGTTag.GenericType.FLUID, null, fluidTag);
     }
 
     public String name() {
-        if (type == GenericType.ITEM) {
-            return itemTag.name;
-        } else if (fluidTag != null) {
-            return fluidTag.getResourceLocation().getPath();
+        if (this.type == GenericGTTag.GenericType.ITEM) {
+            return this.itemTag == null ? "null" : this.itemTag.name;
         } else {
-            return "null";
+            return this.fluidTag != null ? this.fluidTag.getResourceLocation().getPath() : "null";
         }
     }
 
-    public GenericStack toGenericStack(Material material, int amount) {
-        if (type == GenericType.ITEM) {
-            var item = ChemicalHelper.get(itemTag, material, amount);
-            return GenericStack.fromItemStack(item);
+    public GenericStack toGenericStack(Material material, long amount) {
+        if (amount <= 0L) {
+            return null;
+        } else if (this.type == GenericGTTag.GenericType.ITEM) {
+            if (this.itemTag == null) {
+                return null;
+            } else {
+                AEItemKey key = AEItemKey.of(ChemicalHelper.get(this.itemTag, material));
+                return key == null ? null : new GenericStack(key, amount);
+            }
         } else {
-            var fluid = getFluidByKey(material, fluidTag);
-            var stack = fluid == null ? FluidStack.EMPTY : new FluidStack(fluid, amount);
-            return GenericStack.fromFluidStack(stack);
+            Fluid fluid = getFluidByKey(material, this.fluidTag);
+            AEFluidKey key = fluid == null ? null : AEFluidKey.of(fluid);
+            return key == null ? null : new GenericStack(key, amount);
         }
     }
 
     public CompoundTag toNBT() {
         CompoundTag tag = new CompoundTag();
-        if (type == GenericType.ITEM) {
-            tag.putString(GenericType.ITEM.key, itemTag.name);
-        } else if (fluidTag != null) {
-            tag.putString(GenericType.FLUID.key, fluidTag.getResourceLocation().toString());
+        if (this.type == GenericGTTag.GenericType.ITEM) {
+            tag.putString(GenericGTTag.GenericType.ITEM.key, this.itemTag == null ? "null" : this.itemTag.name);
+        } else if (this.fluidTag != null) {
+            tag.putString(GenericGTTag.GenericType.FLUID.key, this.fluidTag.getResourceLocation().toString());
         }
+
         return tag;
     }
 
-    public static GenericGTTag fromNBT(CompoundTag tag) {
-        if (tag.contains(GenericType.ITEM.key)) {
-            var item = TagPrefix.get(tag.getString(GenericType.ITEM.key));
-            return item(item);
-        } else if (tag.contains(GenericType.FLUID.key)) {
-            var rl = new ResourceLocation(tag.getString(GenericType.FLUID.key));
-            var fluid = FluidStorageKey.getByName(rl);
-            return fluid(fluid);
+    /** Handles legacy lowerCamel names as well as registry identifiers. */
+    @Nullable
+    static ResourceLocation prefixId(String name) {
+        if (name.isEmpty() || name.equals("null")) return null;
+        return ResourceLocation.tryParse(name.contains(":") ? name
+                : "gtceu:" + CaseFormat.LOWER_CAMEL.to(CaseFormat.LOWER_UNDERSCORE, name));
+    }
+
+    @Nullable
+    static TagPrefix resolvePrefix(String name) {
+        ResourceLocation id = prefixId(name);
+        if (id == null) return null;
+        TagPrefix prefix = GTRegistries.TAG_PREFIXES.get(id);
+        if (prefix != null) return prefix;
+        for (TagPrefix candidate : GTRegistries.TAG_PREFIXES) {
+            if (name.equals(candidate.name)) return candidate;
         }
-        return EMPTY;
+        return null;
+    }
+
+    public static GenericGTTag fromNBT(CompoundTag tag) {
+        if (!tag.contains(GenericGTTag.GenericType.ITEM.key)) {
+            if (tag.contains(GenericGTTag.GenericType.FLUID.key)) {
+                ResourceLocation rl = ResourceLocation.tryParse(tag.getString(GenericGTTag.GenericType.FLUID.key));
+                if (rl == null) {
+                    return EMPTY;
+                } else {
+                    FluidStorageKey fluid = FluidStorageKey.getByName(rl);
+                    return fluid(fluid);
+                }
+            } else {
+                return EMPTY;
+            }
+        } else {
+            TagPrefix item = resolvePrefix(tag.getString(GenericGTTag.GenericType.ITEM.key));
+            return item(item);
+        }
     }
 
     @NotNull
     public ItemStack createItemOrBucket(Material material) {
-        if (type == GenericType.ITEM) {
-            return ChemicalHelper.get(itemTag, material);
+        if (this.type == GenericGTTag.GenericType.ITEM) {
+            return this.itemTag == null ? ItemStack.EMPTY : ChemicalHelper.get(this.itemTag, material);
         } else {
-            var fluid = getFluidByKey(material, fluidTag);
-            if (fluid == null) return ItemStack.EMPTY;
-            return new ItemStack(fluid.getBucket());
+            Fluid fluid = getFluidByKey(material, this.fluidTag);
+            return fluid == null ? ItemStack.EMPTY : new ItemStack(fluid.getBucket());
         }
     }
 
     public static GenericGTTag fromItemOrBucket(Item item) {
-        if (item instanceof BucketItem bucket) {
-            var fluid = bucket.getFluid();
+        if (!(item instanceof BucketItem bucket)) {
+            MaterialEntry entry = ChemicalHelper.getMaterialEntry(item);
+            TagPrefix tag = entry == null ? null : entry.tagPrefix();
+            return item(tag == null ? ITEM_NULL : tag);
+        } else {
+            Fluid fluid = bucket.content;
             if (bucket instanceof GTBucketItem gtBucket) {
-                var material = ReflectUtils.getFieldValue(gtBucket, "material", Material.class);
-                for (var key : FluidStorageKey.allKeys()) {
-                    // test all fluid storage keys for a match
+                Material material = ChemicalHelper.getMaterial(fluid);
+                if (material == null) {
+                    return fluid(FluidStorageKeys.LIQUID);
+                }
+
+                for (FluidStorageKey key : FluidStorageKey.allKeys()) {
                     if (fluid == getFluidByKey(material, key)) {
                         return fluid(key);
                     }
                 }
             }
+
             return fluid(FluidStorageKeys.LIQUID);
         }
-        var tag = ChemicalHelper.getPrefix(item);
-        return item(tag == null ? ITEM_NULL : tag);
     }
 
     @Nullable
     private static Fluid getFluidByKey(Material material, FluidStorageKey tag) {
         try {
-            return material.getProperty(PropertyKey.FLUID).getStorage().get(tag);
-        } catch (Exception ignored) {
+            return ((FluidProperty)material.getProperty(PropertyKey.FLUID)).getStorage().get(tag);
+        } catch (Exception exception) {
             return null;
+        }
+    }
+
+    public static enum GenericType {
+        ITEM("item"),
+        FLUID("fluid");
+
+        public final String key;
+
+        private GenericType(String key) {
+            this.key = key;
         }
     }
 }
